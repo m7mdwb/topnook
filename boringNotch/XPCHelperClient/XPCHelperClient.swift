@@ -26,7 +26,7 @@ final class XPCHelperClient: NSObject, ObservableObject {
         super.init()
     }
 
-    private let serviceName = "theboringteam.boringnotch.BoringNotchXPCHelper"
+    private let serviceName = "io.github.m7mdwb.topnook.helper"
 
     /// Coarse, UI-friendly view of helper connectivity. Flips to false from
     /// the connection's interruption/invalidation handlers so a crashed
@@ -152,6 +152,20 @@ final class XPCHelperClient: NSObject, ObservableObject {
     }
 
     // MARK: - Accessibility
+
+    func openAnghamiForNotch() async -> Bool {
+        do {
+            let service = ensureRemoteService()
+            return try await service.withContinuation { service, continuation in
+                service.openAnghamiForNotch { opened in
+                    continuation.resume(returning: opened)
+                }
+            }
+        } catch {
+            lastError = .transport(underlying: error)
+            return false
+        }
+    }
 
     func migrateLegacyAppBundle(from source: URL, to destination: URL) async -> Bool {
         do {

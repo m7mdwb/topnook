@@ -13,10 +13,12 @@ struct BoringHeader: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @StateObject var shelfState = ShelfStateViewModel.shared
+    @ObservedObject private var privacy = NotchPrivacy.shared
     var body: some View {
         HStack(spacing: 0) {
             HStack {
-                if (!shelfState.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
+                // Pins are always available, so the tabs are too (compact mode has no tabs).
+                if !Defaults[.compactMode] {
                     TabSelectionView()
                 } else if vm.notchState == .open {
                     EmptyView()
@@ -36,7 +38,7 @@ struct BoringHeader: View {
                     }
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
                 if vm.notchState == .open {
                     if isOSDType(coordinator.sneakPeekState(for: vm.screenUUID).type) && coordinator.shouldShowSneakPeek(on: vm.screenUUID) && Defaults[.showOpenNotchOSD] {
                         OpenNotchOSD(
@@ -48,38 +50,40 @@ struct BoringHeader: View {
                             .transition(.scale(scale: 0.8).combined(with: .opacity))
                     } else {
                         if Defaults[.showMirror] && coordinator.currentView == .home {
-                            Button(action: {
-                                vm.toggleCameraPreview()
-                            }) {
-                                Capsule()
-                                    .fill(.black)
-                                    .frame(width: 30, height: 30)
-                                    .overlay {
-                                        Image(systemName: "web.camera")
-                                            .foregroundColor(.white)
-                                            .padding()
-                                            .imageScale(.medium)
-                                    }
+                            Button { vm.toggleCameraPreview() } label: { Image(systemName: "web.camera") }
+                            .buttonStyle(NotchIconButton())
+                            .help("Mirror")
+                        }
+                        if privacy.isHidden {
+                            Button { privacy.toggle() } label: {
+                                Image(systemName: "eye.slash.fill")
                             }
-                            .buttonStyle(PlainButtonStyle())
+                            .buttonStyle(NotchIconButton())
+                            .help("Private things are hidden. Click to show them.")
+                        }
+                        if let headphones = DevicesModel.shared.connectedAudio, let level = headphones.lowest {
+                            Button { DevicesModel.shared.show(headphones, for: 5) } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: headphones.symbol)
+                                    Text("\(level)%").font(.system(size: 11, weight: .semibold, design: .rounded))
+                                }
+                                .foregroundStyle(level <= 20 ? NotchTint.orange : .white)
+                            }
+                            .buttonStyle(NotchIconButton())
+                            .help("\(headphones.name) battery")
+                        }
+                        if Defaults[.clipHistory] {
+                            Button { ClipWindow.shared.toggle() } label: {
+                                Image(systemName: "doc.on.clipboard")
+                            }
+                            .buttonStyle(NotchIconButton())
+                            .help("Everything you copied lately (Control-Option-V)")
+                            .accessibilityLabel("Clipboard history")
                         }
                         if Defaults[.settingsIconInNotch] {
-                            Button(action: {
-                                DispatchQueue.main.async {
-                                    SettingsWindowController.shared.showWindow()
-                                }
-                            }) {
-                                Capsule()
-                                    .fill(.black)
-                                    .frame(width: 30, height: 30)
-                                    .overlay {
-                                        Image(systemName: "gear")
-                                            .foregroundColor(.white)
-                                            .padding()
-                                            .imageScale(.medium)
-                                    }
-                            }
-                            .buttonStyle(PlainButtonStyle())
+                            Button { DispatchQueue.main.async { SettingsWindowController.shared.showWindow() } } label: { Image(systemName: "gearshape.fill") }
+                            .buttonStyle(NotchIconButton())
+                            .help("Settings")
                         }
                         if Defaults[.showBatteryIndicator] {
                             BoringBatteryView(

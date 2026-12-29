@@ -71,6 +71,17 @@ final class BatteryStatusViewModel: ObservableObject {
         }
     }
 
+    private var powerChangedAt = Date.distantPast
+    private var powerJustChanged: Bool { Date().timeIntervalSince(powerChangedAt) < 6 }
+
+    /// Everything about the new state at once, so the notice never opens with the old one.
+    func powerChangedNow(_ info: BatteryInfo) {
+        powerChangedAt = Date()
+        updateBatteryInfo(info)
+        if !info.isPluggedIn { isCharging = false }
+        notifyImportanChangeStatus()
+    }
+
     /// Handles battery events and updates the corresponding properties
     /// - Parameter event: The battery event to handle
     private func handleBatteryEvent(_ event: BatteryActivityManager.BatteryEvent) {
@@ -78,15 +89,16 @@ final class BatteryStatusViewModel: ObservableObject {
         case .powerSourceChanged(let isPluggedIn):
             Log.battery.debug("🔌 Power source: \(isPluggedIn ? "Connected" : "Disconnected")")
             withAnimation {
-                self.isPluggedIn = isPluggedIn
-                // remember the last battery-related message so the computed
-                // property can translate it later
-                self.lastStatus = .plugged(isPluggedIn)
-                self.notifyImportanChangeStatus()
+                // Already shown by powerChangedNow. Only the very first report comes this way alone.
+                if !self.powerJustChanged {
+                    self.isPluggedIn = isPluggedIn
+                    self.lastStatus = .plugged(isPluggedIn)
+                }
             }
 
         case .batteryLevelChanged(let level):
             Log.battery.debug("🔋 Battery level: \(Int(level))%")
+            if !isPluggedIn, level <= 20, levelBattery > 20 { Task { @MainActor in LivingLight.shared.moment(warm: true) } }
             withAnimation {
                 self.levelBattery = level
             }
@@ -103,11 +115,13 @@ final class BatteryStatusViewModel: ObservableObject {
             Log.battery.debug("🔌 Charging: \(isCharging ? "Yes" : "No")")
             Log.battery.debug("maxCapacity: \(self.maxCapacity.map { "\($0)" } ?? "Unavailable")")
             Log.battery.debug("levelBattery: \(self.levelBattery)")
-            self.notifyImportanChangeStatus()
+            // Right after the charger goes in or out, this only updates the icon.
+            let partOfPowerChange = powerJustChanged
             withAnimation {
-                self.isCharging = isCharging
-                self.lastStatus = .charging(isCharging: isCharging, level: self.levelBattery)
+                self.isCharging = isCharging && self.isPluggedIn
+                if !partOfPowerChange { self.lastStatus = .charging(isCharging: isCharging, level: self.levelBattery) }
             }
+            if !partOfPowerChange { self.notifyImportanChangeStatus() }
 
         case .timeToFullChargeChanged(let time):
             Log.battery.debug("🕒 Time to full charge: \(time) minutes")

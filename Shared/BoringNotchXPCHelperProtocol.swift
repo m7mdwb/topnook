@@ -9,7 +9,7 @@ import Foundation
 
 enum BoringNotchAppBundleNames {
     static let legacy = "boringNotch.app"
-    static let current = "Boring Notch.app"
+    static let current = "Topnook.app"
 }
 
 @objc protocol BoringNotchXPCHelperLunarListener {
@@ -45,6 +45,8 @@ final class BNLunarBrightnessEvent: NSObject, NSSecureCoding {
 @objc protocol BoringNotchXPCHelperProtocol {
     func isAccessibilityAuthorized(with reply: @escaping (Bool) -> Void)
     func migrateLegacyAppBundle(from sourcePath: String, to destinationPath: String, with reply: @escaping (Bool) -> Void)
+    /// Opens Anghami so the notch can read its player. Takes no input on purpose.
+    func openAnghamiForNotch(with reply: @escaping (Bool) -> Void)
     func requestAccessibilityAuthorization()
     func ensureAccessibilityAuthorization(_ promptIfNeeded: Bool, with reply: @escaping (Bool) -> Void)
     func currentKeyboardBrightness(with reply: @escaping (NSNumber?) -> Void)

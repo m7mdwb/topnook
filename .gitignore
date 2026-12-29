@@ -53,3 +53,9 @@ build/
 *.xcarchive
 *.dSYM
 
+
+# Topnook
+build/
+build-log.txt
+dist/
+build-test/

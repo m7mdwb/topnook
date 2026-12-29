@@ -57,6 +57,23 @@ class BoringNotchXPCHelper: NSObject, BoringNotchXPCHelperProtocol {
         reply(AXIsProcessTrusted())
     }
 
+    /// The app itself is sandboxed, and macOS drops launch arguments from sandboxed apps.
+    /// Only ever opens Anghami, with these fixed, localhost-only arguments.
+    @objc func openAnghamiForNotch(with reply: @escaping (Bool) -> Void) {
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-b", "com.anghami.anghami", "--args",
+                          "--remote-debugging-port=9229", "--remote-debugging-address=127.0.0.1"]
+        do {
+            try open.run()
+            open.waitUntilExit()
+            reply(open.terminationStatus == 0)
+        } catch {
+            NSLog("Could not open Anghami: %@", error.localizedDescription)
+            reply(false)
+        }
+    }
+
     @objc func migrateLegacyAppBundle(
         from sourcePath: String,
         to destinationPath: String,

@@ -14,42 +14,10 @@ struct AboutView: View {
     let updaterController: SPUStandardUpdaterController
     @Environment(\.openWindow) var openWindow
 
-    /// The exact version this build reports, in the format the bug report
-    /// form's validator recognizes (see .github/scripts/validate-issue-version.js).
-    private var reportVersion: String {
-        let version = Bundle.main.releaseVersionNumber ?? "unknown"
-        let build = Bundle.main.buildVersionNumber ?? "unknown"
-        let channel = UpdateChannel.bundled
-        let channelSuffix = channel == .stable ? "" : ", \(channel.rawValue) channel"
-        return "\(version) (build \(build)\(channelSuffix))"
-    }
-
-    /// Opens the bug report form with the version fields prefilled via the
-    /// issue form query parameter API. Keys must match the form field ids;
-    /// renaming the template or its version fields breaks shipped apps.
-    private var bugReportURL: URL? {
-        var components = URLComponents(string: "https://github.com/TheBoredTeam/boring.notch/issues/new")
-        components?.queryItems = [
-            URLQueryItem(name: "template", value: "1-bug-report-form.yml"),
-            URLQueryItem(name: "version", value: reportVersion),
-            URLQueryItem(
-                name: "operating-system",
-                value: ProcessInfo.processInfo.operatingSystemVersionString
-            ),
-        ]
-        return components?.url
-    }
-
     var body: some View {
         VStack {
             Form {
                 Section {
-                    HStack {
-                        Text("Release name")
-                        Spacer()
-                        Text(Defaults[.releaseName])
-                            .foregroundStyle(.secondary)
-                    }
                     HStack {
                         Text("Version")
                         Spacer()
@@ -69,14 +37,16 @@ struct AboutView: View {
                     Text("Version info")
                 }
 
-                UpdaterSettingsView(updater: updaterController.updater)
+                Section {
+                    CheckForUpdatesView()
+                } footer: {
+                    Text("Topnook never updates by itself.")
+                }
 
                 HStack(spacing: 30) {
                     Spacer(minLength: 0)
                     Button {
-                        if let url = bugReportURL {
-                            NSWorkspace.shared.open(url)
-                        }
+                        NSWorkspace.shared.open(TopnookLinks.newIssue)
                     } label: {
                         VStack(spacing: 5) {
                             Image(systemName: "exclamationmark.bubble")
@@ -86,11 +56,9 @@ struct AboutView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .help("Open a bug report with your version filled in automatically")
+                    .help("Open a bug report on GitHub")
                     Button {
-                        if let url = URL(string: "https://github.com/TheBoredTeam/boring.notch") {
-                            NSWorkspace.shared.open(url)
-                        }
+                        NSWorkspace.shared.open(TopnookLinks.repository)
                     } label: {
                         VStack(spacing: 5) {
                             Image("Github")
@@ -107,7 +75,11 @@ struct AboutView: View {
             }
             VStack(spacing: 0) {
                 Divider()
-                Text("Made with 🫶🏻 by not so boring not.people")
+                VStack(spacing: 2) {
+                    Text("Built on Boring Notch by TheBoredTeam, with parts adapted from Veylit and Atoll.")
+                    Link("See the original project", destination: TopnookLinks.original)
+                }
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.top, 5)
                     .padding(.bottom, 7)
@@ -117,7 +89,7 @@ struct AboutView: View {
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .toolbar {
-            CheckForUpdatesView(updater: updaterController.updater)
+            CheckForUpdatesView()
         }
         .navigationTitle("About")
     }

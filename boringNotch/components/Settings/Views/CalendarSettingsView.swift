@@ -17,6 +17,9 @@ struct CalendarSettings: View {
     @Default(.autoScrollToNextEvent) var autoScrollToNextEvent
     @Default(.calendarWeekView) var calendarWeekView
     @Default(.weekStartDay) var weekStartDay
+    @Default(.eventAlerts) var eventAlerts
+    @Default(.eventAlertLeadMinutes) var eventAlertLeadMinutes
+    @Default(.nextMeetingMinutes) var nextMeetingMinutes
 
     var body: some View {
         Form {
@@ -38,6 +41,28 @@ struct CalendarSettings: View {
                 Text("General")
             } footer: {
                 Text("Choose how the calendar is displayed in the notch.")
+            }
+
+            Section {
+                Defaults.Toggle(key: .eventAlerts) {
+                    Text("Alert me about meetings and reminders")
+                }
+                Picker("Before a meeting", selection: $eventAlertLeadMinutes) {
+                    ForEach([2, 5, 10, 15, 30], id: \.self) { Text("\($0) minutes").tag($0) }
+                }
+                .disabled(!eventAlerts)
+                Picker("Show the next meeting", selection: $nextMeetingMinutes) {
+                    Text("Never").tag(0)
+                    Text("30 minutes before").tag(30)
+                    Text("1 hour before").tag(60)
+                    Text("2 hours before").tag(120)
+                    Text("4 hours before").tag(240)
+                }
+                Button("Show an example alert") { EventAlerts.shared.showSample() }
+            } header: {
+                Text("Alerts")
+            } footer: {
+                Text("Meetings alert again when they start. All-day events don't alert.")
             }
 
             Section {

@@ -550,6 +550,7 @@ struct VolumeControlView: View {
 // MARK: - Main View
 
 struct NotchHomeView: View {
+    @ObservedObject private var privacy = NotchPrivacy.shared
     @EnvironmentObject var vm: BoringViewModel
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
@@ -575,7 +576,7 @@ struct NotchHomeView: View {
             )
 
             if Defaults[.showCalendar] {
-                CalendarView()
+                Group { if privacy.isHidden { HiddenForPrivacy() } else { CalendarView() } }
                     .frame(width: shouldShowCamera ? 170 : 215)
                     .onHover { isHovering in
                         vm.isHoveringCalendar = isHovering

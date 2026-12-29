@@ -7,6 +7,7 @@
 
 import AppKit
 import Combine
+import Defaults
 import Foundation
 
 @MainActor
@@ -70,6 +71,17 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
 
     private var streamSession: NowPlayingStreamSession?
 
+    // Anghami: richer data read from inside the app, see AnghamiBridge.
+    private var anghamiPollTask: Task<Void, Never>?
+    private var anghamiSnapshot: AnghamiSnapshot?
+    private var anghamiArtwork: Data?
+    /// Exactly what macOS last reported, before anything from Anghami is added.
+    private var macState = PlaybackState(bundleIdentifier: "")
+    private var macStoppedAt = Date.distantPast
+    private var onePlayer = OnePlayerRule()
+    private let otherSound = OtherSound()
+    private var soundTask: Task<Void, Never>?
+
     // MARK: - Initialization
     init() throws {
         let resources = try NowPlayingResources.load()
@@ -105,6 +117,12 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
         let runtimeFailureChannel = AsyncStream.makeStream(of: Void.self)
         runtimeFailures = runtimeFailureChannel.stream
         runtimeFailureContinuation = runtimeFailureChannel.continuation
+
+        AnghamiBridge.shared.isAnghamiPlaying = { [weak self] in
+            guard let self else { return false }
+            return self.playbackState.bundleIdentifier == AnghamiBridge.bundleID && self.playbackState.isPlaying
+        }
+        if Defaults[.anghamiPlayer] { AnghamiBridge.shared.startLaunchWatcher() }
     }
 
     deinit {
@@ -113,31 +131,47 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
                 streamSession.stop()
             }
         }
+        anghamiPollTask?.cancel()
         runtimeFailureContinuation.finish()
     }
 
     // MARK: - Protocol Implementation
+    private var isAnghami: Bool { playbackState.bundleIdentifier == AnghamiBridge.bundleID }
+
     func play() async {
+        if isAnghami, await AnghamiBridge.shared.setPlaying(true) { return }
         MRMediaRemoteSendCommandFunction(0, nil)
     }
 
     func pause() async {
+        if isAnghami, await AnghamiBridge.shared.setPlaying(false) { return }
         MRMediaRemoteSendCommandFunction(1, nil)
     }
 
     func togglePlay() async {
+        if isAnghami, await AnghamiBridge.shared.setPlaying(nil) { return }
         MRMediaRemoteSendCommandFunction(2, nil)
     }
 
     func nextTrack() async {
+        if isAnghami, await AnghamiBridge.shared.press(".play-prev-next .icon.next") { return }
         MRMediaRemoteSendCommandFunction(4, nil)
     }
 
     func previousTrack() async {
+        if isAnghami, await AnghamiBridge.shared.press(".play-prev-next .icon.prev") { return }
         MRMediaRemoteSendCommandFunction(5, nil)
     }
 
     func seek(to time: Double) async {
+        if playbackState.bundleIdentifier == AnghamiBridge.bundleID,
+           await AnghamiBridge.shared.seek(to: time) {
+            var updated = playbackState
+            updated.currentTime = time
+            updated.lastUpdated = Date()
+            playbackState = updated
+            return
+        }
         MRMediaRemoteSetElapsedTimeFunction(time)
     }
 
@@ -205,31 +239,39 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
         )
         streamSession = session
         session.start()
+        startAnghamiPolling()
     }
 
     func stopRuntimeStream() {
         let session = streamSession
         streamSession = nil
         session?.stop()
+        anghamiPollTask?.cancel()
+        anghamiPollTask = nil
+        soundTask?.cancel()
+        soundTask = nil
+        otherSound.stop()
     }
 
     // MARK: - Update Methods
     private func handleAdapterUpdate(_ update: NowPlayingUpdate) async {
         let payload = update.payload
         let diff = update.diff ?? false
+        // While Anghami is shown, its cover and times must not leak into the next app's state.
+        let base = isAnghami ? macState : playbackState
 
-        var newPlaybackState = PlaybackState(bundleIdentifier: playbackState.bundleIdentifier)
+        var newPlaybackState = PlaybackState(bundleIdentifier: base.bundleIdentifier)
         let resolvedBundleIdentifier = (
             payload.parentApplicationBundleIdentifier ??
             payload.bundleIdentifier ??
-            (diff ? self.playbackState.bundleIdentifier : "")
+            (diff ? base.bundleIdentifier : "")
         )
         let captureBundleFallbackIdentifiers: [String]
         if diff {
             captureBundleFallbackIdentifiers =
-                resolvedBundleIdentifier != self.playbackState.bundleIdentifier
+                resolvedBundleIdentifier != base.bundleIdentifier
                 ? [resolvedBundleIdentifier]
-                : self.playbackState.effectiveAudioCaptureBundleIdentifiers
+                : base.effectiveAudioCaptureBundleIdentifiers
         } else {
             captureBundleFallbackIdentifiers = [resolvedBundleIdentifier]
         }
@@ -238,19 +280,19 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
             fallbackBundleIdentifiers: captureBundleFallbackIdentifiers
         )
 
-        newPlaybackState.title = payload.title ?? (diff ? self.playbackState.title : "")
-        newPlaybackState.artist = payload.artist ?? (diff ? self.playbackState.artist : "")
-        newPlaybackState.album = payload.album ?? (diff ? self.playbackState.album : "")
-        newPlaybackState.duration = payload.duration ?? (diff ? self.playbackState.duration : 0)
+        newPlaybackState.title = payload.title ?? (diff ? base.title : "")
+        newPlaybackState.artist = payload.artist ?? (diff ? base.artist : "")
+        newPlaybackState.album = payload.album ?? (diff ? base.album : "")
+        newPlaybackState.duration = payload.duration ?? (diff ? base.duration : 0)
 
         if let elapsedTime = payload.elapsedTime {
             newPlaybackState.currentTime = elapsedTime
         } else if diff {
             if payload.playing == false {
-                let timeSinceLastUpdate = Date().timeIntervalSince(self.playbackState.lastUpdated)
-                newPlaybackState.currentTime = self.playbackState.currentTime + (self.playbackState.playbackRate * timeSinceLastUpdate)
+                let timeSinceLastUpdate = Date().timeIntervalSince(base.lastUpdated)
+                newPlaybackState.currentTime = base.currentTime + (base.playbackRate * timeSinceLastUpdate)
             } else {
-                newPlaybackState.currentTime = self.playbackState.currentTime
+                newPlaybackState.currentTime = base.currentTime
             }
         } else {
             newPlaybackState.currentTime = 0
@@ -261,14 +303,14 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
         } else if !diff {
             newPlaybackState.isShuffled = false
         } else {
-            newPlaybackState.isShuffled = self.playbackState.isShuffled
+            newPlaybackState.isShuffled = base.isShuffled
         }
         if let repeatModeValue = payload.repeatMode {
             newPlaybackState.repeatMode = RepeatMode(rawValue: repeatModeValue) ?? .off
         } else if !diff {
             newPlaybackState.repeatMode = .off
         } else {
-            newPlaybackState.repeatMode = self.playbackState.repeatMode
+            newPlaybackState.repeatMode = base.repeatMode
         }
 
         if let artworkDataString = payload.artworkData {
@@ -278,7 +320,7 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
         } else if !diff {
             newPlaybackState.artwork = nil
         } else {
-            newPlaybackState.artwork = self.playbackState.artwork
+            newPlaybackState.artwork = base.artwork
         }
 
         if let dateString = payload.timestamp,
@@ -287,17 +329,115 @@ final class NowPlayingController: NowPlayingRuntimeControlling {
         } else if !diff {
             newPlaybackState.lastUpdated = Date()
         } else {
-            newPlaybackState.lastUpdated = self.playbackState.lastUpdated
+            newPlaybackState.lastUpdated = base.lastUpdated
         }
 
-        newPlaybackState.playbackRate = payload.playbackRate ?? (diff ? self.playbackState.playbackRate : 1.0)
-        newPlaybackState.isPlaying = payload.playing ?? (diff ? self.playbackState.isPlaying : false)
+        newPlaybackState.playbackRate = payload.playbackRate ?? (diff ? base.playbackRate : 1.0)
+        newPlaybackState.isPlaying = payload.playing ?? (diff ? base.isPlaying : false)
         newPlaybackState.bundleIdentifier = resolvedBundleIdentifier
         newPlaybackState.audioCaptureBundleIdentifiers = captureBundleIdentifiers
 
-        newPlaybackState.volume = payload.volume ?? (diff ? self.playbackState.volume : 0.5)
+        newPlaybackState.volume = payload.volume ?? (diff ? base.volume : 0.5)
 
-        self.playbackState = newPlaybackState
+        if !newPlaybackState.isPlaying, macState.isPlaying { macStoppedAt = Date() }
+        macState = newPlaybackState
+        updateShownPlayer(macChanged: true)
+    }
+
+    // MARK: - Anghami
+
+    /// macOS names the app that started playing last, and stays with it even after it's paused.
+    /// So Anghami is also shown when it's playing and that other app has stopped.
+    static func showsAnghami(macBundle: String, macPlaying: Bool, macStoppedFor: TimeInterval, anghamiPlaying: Bool?) -> Bool {
+        guard let anghamiPlaying else { return macBundle == AnghamiBridge.bundleID }
+        if macBundle == AnghamiBridge.bundleID || macBundle.isEmpty { return true }
+        // A video that stops for a moment to load isn't a reason to switch.
+        return anghamiPlaying && !macPlaying && macStoppedFor > 2
+    }
+
+    private func updateShownPlayer(macChanged: Bool) {
+        let anghami = Self.showsAnghami(macBundle: macState.bundleIdentifier, macPlaying: macState.isPlaying,
+                                        macStoppedFor: Date().timeIntervalSince(macStoppedAt),
+                                        anghamiPlaying: anghamiSnapshot.map { $0.isPlaying ?? false })
+        if anghami {
+            var state = macState.bundleIdentifier == AnghamiBridge.bundleID
+                ? macState : PlaybackState(bundleIdentifier: AnghamiBridge.bundleID)
+            state.volume = playbackState.volume
+            applyAnghamiOverlay(to: &state)
+            playbackState = state
+        } else if macChanged || isAnghami {
+            playbackState = macState
+        }
+    }
+
+    private func startAnghamiPolling() {
+        guard anghamiPollTask == nil else { return }
+        soundTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                await self?.checkOtherSound()
+                let busy = self?.anghamiSnapshot?.isPlaying == true || self?.onePlayer.pausedByUs == true
+                try? await Task.sleep(for: .milliseconds(busy ? 200 : 1000))
+            }
+        }
+        anghamiPollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                await self?.pollAnghami()
+                try? await Task.sleep(for: .seconds(self?.needsQuickPolling == true ? 1 : 2))
+            }
+        }
+    }
+
+    private var needsQuickPolling: Bool { isAnghami || anghamiSnapshot?.isPlaying == true || onePlayer.pausedByUs }
+
+    private func pollAnghami() async {
+        let isRunning = Defaults[.anghamiPlayer] && !NSRunningApplication.runningApplications(withBundleIdentifier: AnghamiBridge.bundleID).isEmpty
+        let snapshot = isRunning ? await AnghamiBridge.shared.snapshot() : nil
+        // Only fetch the cover of what is actually shown or playing.
+        if let snapshot, isAnghami || snapshot.isPlaying == true, let url = snapshot.artworkURL {
+            anghamiArtwork = await AnghamiBridge.shared.artwork(for: url)
+        }
+        guard !Task.isCancelled else { return }
+        anghamiSnapshot = snapshot
+        updateShownPlayer(macChanged: false)
+    }
+
+    /// Runs on its own, faster than the rest, so pausing and carrying on feel immediate.
+    private func checkOtherSound() async {
+        guard Defaults[.anghamiPlayer], Defaults[.onePlayerAtATime] else {
+            onePlayer = OnePlayerRule()
+            otherSound.stop()
+            return
+        }
+        // Any app that can be heard counts, calls and voice notes too. Muted ones don't.
+        let sound = otherSound.reading(measuring: anghamiSnapshot?.isPlaying == true || onePlayer.pausedByUs)
+        let otherPaused = !sound.anySource || (macState.bundleIdentifier != AnghamiBridge.bundleID && !macState.isPlaying)
+        switch onePlayer.step(heardFor: sound.heardFor, quietFor: sound.quietFor, otherPaused: otherPaused,
+                              anghamiPlaying: anghamiSnapshot.map { $0.isPlaying ?? false }, now: Date()) {
+        case .pauseAnghami:
+            // Noted at once, the next full look at Anghami is up to a second away.
+            anghamiSnapshot?.isPlaying = false
+            _ = await AnghamiBridge.shared.setPlaying(false)
+        case .resumeAnghami:
+            anghamiSnapshot?.isPlaying = true
+            _ = await AnghamiBridge.shared.setPlaying(true)
+        case nil: break
+        }
+    }
+
+    /// Fills in what Anghami doesn't tell macOS. Only touches fields the page actually reported.
+    private func applyAnghamiOverlay(to state: inout PlaybackState) {
+        guard let snap = anghamiSnapshot else { return }
+        if let title = snap.title { state.title = title }
+        if let artist = snap.artist { state.artist = artist }
+        if let album = snap.album { state.album = album }
+        if let isPlaying = snap.isPlaying { state.isPlaying = isPlaying }
+        if let duration = snap.duration, duration > 0 { state.duration = duration }
+        if let current = snap.currentTime {
+            state.currentTime = current
+            state.lastUpdated = snap.takenAt
+        }
+        state.playbackRate = state.isPlaying ? 1 : 0
+        if let artwork = anghamiArtwork { state.artwork = artwork }
     }
 
     private func fetchFavoriteStateIfSupported() async {

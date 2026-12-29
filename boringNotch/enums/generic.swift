@@ -18,9 +18,12 @@ enum NotchState {
     case open
 }
 
-enum NotchViews {
+enum NotchViews: Int {
     case home
     case shelf
+    case pins
+    case prayer
+    case focus
 }
 
 enum DownloadIndicatorStyle: String, Defaults.Serializable {

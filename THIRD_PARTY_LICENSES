@@ -48,6 +48,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
           SUSignatureVerifier under BSD/MIT/zlib-style terms requiring the
           same notice reproduction)
         - SwiftUI-Introspect, Copyright 2019 Timber Software
+        - Veylit, Copyright (c) 2026 Veylit contributors
+          (parts adapted in boringNotch/components/FromVeylit)
 -----------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

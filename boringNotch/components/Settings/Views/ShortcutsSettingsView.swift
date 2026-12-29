@@ -17,6 +17,13 @@ struct ShortcutsSettingsView: View {
                 Text("Notch")
             }
             Section {
+                KeyboardShortcuts.Recorder("New Note:", name: .newPinnedNote)
+                KeyboardShortcuts.Recorder("Clipboard History:", name: .clipboardHistory)
+                KeyboardShortcuts.Recorder("Hide Private Things:", name: .hidePrivate)
+            } header: {
+                Text("Notes, clipboard and privacy")
+            }
+            Section {
                 KeyboardShortcuts.Recorder("Toggle Sneak Peek:", name: .toggleSneakPeek)
             } header: {
                 Text("Media")

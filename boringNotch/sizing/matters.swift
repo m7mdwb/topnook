@@ -9,10 +9,11 @@ import Defaults
 import Foundation
 import SwiftUI
 
-let shadowPadding: CGFloat = 20
+/// Room around the notch for its soft shadow.
+let shadowPadding: CGFloat = 52
 let openNotchSize: CGSize = .init(width: 640, height: 190)
-let windowSize: CGSize = .init(width: openNotchSize.width, height: openNotchSize.height + shadowPadding)
-let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
+let windowSize: CGSize = .init(width: openNotchSize.width + shadowPadding * 2, height: openNotchSize.height + shadowPadding)
+let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 28), closed: (top: 6, bottom: 14))
 
 /// Compact mode uses a much rounder opened shape than the standard layout
 /// — matching Atoll's minimalisticCornerRadiusInsets (35/35 against the

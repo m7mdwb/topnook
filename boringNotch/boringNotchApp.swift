@@ -78,22 +78,24 @@ struct DynamicNotchApp: App {
                     }
                     return
                 }
-                NSLog("Failed to migrate legacy Boring Notch app bundle at %@", sourceURL.path)
+                NSLog("Failed to migrate legacy Topnook app bundle at %@", sourceURL.path)
             }
-            updaterController.startUpdater()
+            // Never started: there is no update feed, and Boring Notch's would replace Topnook.
+            _ = updaterController
         }
     }
 
     var body: some Scene {
-        MenuBarExtra("boring.notch", systemImage: "sparkle", isInserted: $showMenuBarIcon) {
+        MenuBarExtra("Topnook", systemImage: "sparkle", isInserted: $showMenuBarIcon) {
             Button("Settings") {
                 DispatchQueue.main.async {
                     SettingsWindowController.shared.showWindow()
                 }
             }
             .keyboardShortcut(KeyEquivalent(","), modifiers: .command)
-            CheckForUpdatesView(updater: updaterController.updater)
-            Button("Restart Boring Notch") {
+            CheckForUpdatesView()
+            Button("Clipboard History") { ClipWindow.shared.toggle() }
+            Button("Restart Topnook") {
                 ApplicationRelauncher.restart()
             }
             Button("Quit", role: .destructive) {
@@ -116,7 +118,7 @@ final class BoringSparkleUpdaterDelegate: NSObject, SPUUpdaterDelegate {
     }
 
     @objc func feedURLString(for updater: SPUUpdater) -> String? {
-        Defaults[.updateChannel].feedURLString
+        nil
     }
 
     @objc func allowedChannels(for updater: SPUUpdater) -> Set<String> {
@@ -166,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Flush debounced shelf persistence to avoid losing recent changes
         ShelfStateViewModel.shared.flushSync()
+        PinStore.shared.save()
 
         NotificationCenter.default.removeObserver(self)
         if let observer = screenLockedObserver {
@@ -323,6 +326,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        PinPresenter.viewModel = { [weak self] in
+            guard let self else { return nil }
+            if Defaults[.displayMode] == .allDisplays,
+               let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }),
+               let uuid = screen.displayUUID, let screenViewModel = self.viewModels[uuid] {
+                return screenViewModel
+            }
+            return self.vm
+        }
+        KeyboardShortcuts.onKeyDown(for: .newPinnedNote) { PinPresenter.newNote() }
+        PinPanels.shared.restore()
+        PinExport.cleanUp()
+        PinStore.shared.readMissingText()
+        LivingLight.shared.prepare()
+        Task { @MainActor in
+            // These ask for permissions, so they wait until the welcome screens are done.
+            while BoringViewCoordinator.shared.firstLaunch { try? await Task.sleep(for: .seconds(1)) }
+            ScreenshotWatcher.shared.start()
+            ClipboardModel.shared.start()
+            EventAlerts.shared.start()
+            BluetoothEngine.shared.start()
+        }
+        NotchPrivacy.shared.start()
+        SoundMoved.shared.start()
+        KeyboardShortcuts.onKeyDown(for: .clipboardHistory) { ClipWindow.shared.toggle() }
+        // Lets a script or a Shortcut open it too.
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("topnook.clipboard"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { ClipWindow.shared.toggle() }
+        }
+        KeyboardShortcuts.onKeyDown(for: .hidePrivate) { NotchPrivacy.shared.toggle() }
+
         // Sync notch height with real value on app launch if mode is matchRealNotchSize
         syncNotchHeightIfNeeded()
 
@@ -448,7 +482,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.contentView = NSHostingView(
                 rootView: OnboardingView(
                     step: step,
-                    updater: SoftwareUpdateStore.updater,
                     onFinish: {
                         window.orderOut(nil)
 //                        NSApp.setActivationPolicy(.accessory)

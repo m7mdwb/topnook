@@ -125,6 +125,15 @@ final class BatteryActivityManager {
 
         // Check for changes
         if let previousInfo = previousBatteryInfo {
+            // The light and its notice can't wait for the one-second queue below.
+            if previousInfo.isPluggedIn != batteryInfo.isPluggedIn {
+                Task { @MainActor in
+                    LivingLight.shared.powerChanged(plugged: batteryInfo.isPluggedIn)
+                    // Plugging in: the notice opens as the light reaches the notch.
+                    if batteryInfo.isPluggedIn { try? await Task.sleep(for: .seconds(LightScore.arrival)) }
+                    BatteryStatusViewModel.shared.powerChangedNow(batteryInfo)
+                }
+            }
             // Usar la función auxiliar para cada propiedad
             checkAndNotify(
                 previous: previousInfo.isPluggedIn,

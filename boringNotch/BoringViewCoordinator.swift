@@ -46,6 +46,18 @@ final class BoringViewCoordinator: ObservableObject {
     static let shared = BoringViewCoordinator()
 
     @Published var currentView: NotchViews = .home
+    /// Which way the tabs slide.
+    @Published private(set) var movesForward = true
+
+    /// A view leaves with the transition it was last drawn with. So the direction is set first, and
+    /// the tab changes once the old one has been drawn again with it.
+    func slide(to view: NotchViews) {
+        guard view != currentView else { return }
+        movesForward = view.rawValue > currentView.rawValue
+        DispatchQueue.main.async {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { self.currentView = view }
+        }
+    }
     @Published var helloAnimationRunning: Bool = false
     private var osdEnableTask: Task<Void, Never>?
 

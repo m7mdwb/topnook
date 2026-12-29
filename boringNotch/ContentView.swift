@@ -265,7 +265,7 @@ struct ContentView: View {
                         vm.notchState == .open ? openedInsets.top : cornerRadiusInsets.closed.bottom
                     )
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
-                    .background(.black)
+                    .background { NotchSurface(shape: currentNotchShape, isOpen: vm.notchState == .open) }
                     .clipShape(currentNotchShape)
                           .overlay(alignment: .top) {
                               displayClosedNotchHeight.isZero && vm.notchState == .closed ? nil
@@ -275,8 +275,9 @@ struct ContentView: View {
                             .padding(.horizontal, topCornerRadius)
                     }
                     .shadow(
-                        color: ((vm.notchState == .open || isHovering) && Defaults[.enableShadow])
-                            ? .black.opacity(0.7) : .clear, radius: 6
+                        color: !Defaults[.enableShadow] ? .clear
+                            : vm.notchState == .open ? .black.opacity(0.42) : isHovering ? .black.opacity(0.7) : .clear,
+                        radius: vm.notchState == .open ? 24 : 6, y: vm.notchState == .open ? 11 : 0
                     )
                     // Removed conditional bottom padding when using custom 0 notch to keep layout stable
                     .opacity((isNotchHeightZero && vm.notchState == .closed) ? 0.01 : 1)
@@ -371,9 +372,10 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 8)
-        .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
+        .frame(maxWidth: openNotchSize.width, maxHeight: openNotchSize.height + 20, alignment: .top)
         .ignoresSafeArea(.all)
-        .compositingGroup()
+        // Glass can't see what's behind the window from inside a compositing group.
+        .conditionalModifier(!Defaults[.notchGlass]) { $0.compositingGroup() }
         .scaleEffect(
             x: gestureScale,
             y: gestureScale,
@@ -381,6 +383,8 @@ struct ContentView: View {
         )
         .animation(.smooth, value: gestureProgress)
         .background(dragDetector)
+        .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
+        .onChange(of: vm.notchState) { _, _ in EventAlerts.shared.layoutNow() }
         .preferredColorScheme(.dark)
         .environmentObject(vm)
         .onChange(of: dropInteraction.anyDropZoneTargeting) { _, isTargeted in
@@ -568,6 +572,8 @@ struct ContentView: View {
                             isHoveringMusicArea = false
                         }
                     } else {
+                        ZStack {
+                        Group {
                         switch coordinator.currentView {
                         case .home:
                             NotchHomeView(
@@ -580,6 +586,18 @@ struct ContentView: View {
                                 dropInteraction: vm.dropInteraction,
                                 animation: vm.animation
                             )
+                        case .pins:
+                            PinsView()
+                        case .prayer:
+                            PrayerTabView()
+                        case .focus:
+                            FocusTabView()
+                        }
+                        }
+                        .id(coordinator.currentView)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: coordinator.movesForward ? .trailing : .leading).combined(with: .opacity),
+                            removal: .move(edge: coordinator.movesForward ? .leading : .trailing).combined(with: .opacity)))
                         }
                     }
                 }
