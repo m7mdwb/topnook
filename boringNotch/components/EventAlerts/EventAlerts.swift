@@ -261,7 +261,7 @@ private struct EventAlertStack: View {
         PrayerBannerView(banner: banner, now: alerts.now) {
             prayers.setPrayed(banner.slot, true)
         } hide: {
-            prayers.hide(banner.slot)
+            prayers.hide(banner)
         }
     }
 }

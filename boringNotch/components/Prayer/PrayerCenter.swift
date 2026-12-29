@@ -39,7 +39,9 @@ final class PrayerCenter: ObservableObject {
     @Published private(set) var prayed = Set(Defaults[.prayedLog])
 
     private var firstShown: [String: Date] = [:]
-    private var hiddenSlot: String?
+    /// The countdown and the prayer itself are closed separately: closing "Asr in 14:48"
+    /// must not swallow "Time for Asr".
+    private var closed: Set<String> = []
 
     var schedule: PrayerSchedule {
         let city = PrayerCity.all.first { $0.id == Defaults[.prayerCity] } ?? PrayerCity.all[0]
@@ -53,10 +55,10 @@ final class PrayerCenter: ObservableObject {
         if Defaults[.prayerTimes], Defaults[.prayerAlerts] {
             let schedule = self.schedule
             // Stays until it is ticked off, or the next prayer takes its place.
-            if let current = schedule.current(at: now), !prayed.contains(current.id), hiddenSlot != current.id {
+            if let current = schedule.current(at: now), !prayed.contains(current.id), !closed.contains("\(current.id)|\(PrayerBanner.Kind.due)") {
                 result.append(banner(current, .due, now: now))
             }
-            if let next = schedule.next(after: now), !prayed.contains(next.id), hiddenSlot != next.id,
+            if let next = schedule.next(after: now), !prayed.contains(next.id), !closed.contains("\(next.id)|\(PrayerBanner.Kind.counting)"),
                next.time.timeIntervalSince(now) <= TimeInterval(Defaults[.prayerLeadMinutes] * 60) {
                 result.append(banner(next, .counting, now: now))
             }
@@ -80,8 +82,8 @@ final class PrayerCenter: ObservableObject {
         EventAlerts.shared.layoutNow()
     }
 
-    func hide(_ slot: PrayerSlot) {
-        hiddenSlot = slot.id
+    func hide(_ banner: PrayerBanner) {
+        closed.insert(banner.id)
         update(now: Date())
         EventAlerts.shared.layoutNow()
     }

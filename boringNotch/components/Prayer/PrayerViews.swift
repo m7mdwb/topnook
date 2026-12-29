@@ -127,12 +127,26 @@ struct PrayerBannerView: View {
                 }
                 .buttonStyle(NotchPress())
             }
+            close(size: 24, icon: 10)
         }
         .padding(.leading, 12)
-        .padding(.trailing, 14)
+        .padding(.trailing, 8)
         .padding(.vertical, 11)
-        .frame(width: 300)
+        .frame(width: 340)
         .pinGlass(cornerRadius: 22)
+    }
+
+    private func close(size: CGFloat, icon: CGFloat) -> some View {
+        Button(action: hide) {
+            Image(systemName: "xmark")
+                .font(.system(size: icon, weight: .bold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(NotchPress())
+        .help(banner.kind == .counting ? "Close until it's time" : "Close")
+        .accessibilityLabel("Close \(slot.name)")
     }
 
     private var pill: some View {
@@ -153,11 +167,12 @@ struct PrayerBannerView: View {
                 .help("Mark as prayed")
                 .accessibilityLabel("Mark \(slot.name) as prayed")
             }
+            close(size: 20, icon: 8)
         }
         .foregroundStyle(.white)
         .fixedSize()
         .padding(.leading, 12)
-        .padding(.trailing, banner.kind == .due ? 5 : 12)
+        .padding(.trailing, 5)
         .frame(height: 30)
         .pinGlass(cornerRadius: 15)
     }

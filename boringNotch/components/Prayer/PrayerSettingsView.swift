@@ -27,7 +27,7 @@ struct PrayerSettingsView: View {
                 }
                 .disabled(!isOn || !alerts)
             } footer: {
-                Text("Adds a Prayer tab to the notch. Pick your city below. A prayer stays under the notch until you mark it as prayed or the next one begins. Right-click it to hide it.")
+                Text("Adds a Prayer tab to the notch. Pick your city below. A prayer stays under the notch until you mark it as prayed or the next one begins. The X closes it. After closing a countdown, you still get told when the prayer begins.")
             }
             Section("Calculation") {
                 Picker("City", selection: $city) {
